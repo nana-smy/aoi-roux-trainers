@@ -24,7 +24,6 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  NPM_CONFIG_REGISTRY: https://registry.npmmirror.com
   CI: 'false'
 
 permissions:
