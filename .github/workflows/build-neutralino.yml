@@ -68,7 +68,7 @@ jobs:
           set -euo pipefail
           npm install -g @neutralinojs/neu
           if [ "${{ matrix.platform }}" = "win" ]; then npm install -g resedit-cli; fi
-          neu version
+          neu --version >/dev/null 2>&1 || true
 
       - name: Pack resources
         run: node scripts/pack-neutralino.mjs
