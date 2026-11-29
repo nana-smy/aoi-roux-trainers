@@ -1,0 +1,2 @@
+-dontwarn android.webkit.**
+-keep class com.aoi.rouxtrainers.** { *; }

@@ -33,3 +33,11 @@ yarn-error.log*
 /dist
 /bin
 /out
+
+# android shell build outputs
+/android-shell/app/src/main/assets/www
+/android-shell/app/src/main/res/drawable/ic_launcher.png
+/android-shell/.gradle
+/android-shell/build
+/android-shell/app/build
+/android-shell/local.properties
