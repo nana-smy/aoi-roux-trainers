@@ -1,16 +1,26 @@
-name: Neutralino Windows Build
+name: Neutralino Multi-Platform Build
 
-# 与 build.yml（Electron + Capacitor）、build-tauri.yml（Tauri 五平台）完全独立：
-# 不改 package.json、electron/、src-tauri/，只吃 `v*-nitro` 后缀的 tag 或手动 dispatch。
-# 产物：单文件 Windows 便携 exe（WebView2 外壳，不要 Node、不要 Chromium）。
+# 与 build.yml（Electron + Capacitor）、build-tauri.yml（Tauri 五平台）完全独立。
+# Neutralino 是桌面框架，这条流水线覆盖 Windows / Linux / macOS；
+# Android / iOS 不由它负责，仍走 build.yml 里的 Capacitor 分支。
 on:
   push:
     tags:
       - 'v*-nitro'
   workflow_dispatch:
     inputs:
+      platform:
+        description: 'Platform to build'
+        required: false
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - win
+          - linux
+          - mac
       publish:
-        description: '把 exe 上传到该 tag 对应的 GitHub Release'
+        description: '上传产物到该 tag 的 GitHub Release'
         required: false
         default: false
         type: boolean
@@ -27,13 +37,30 @@ env:
   CI: 'false'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
-    name: Neutralino · Windows x64
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
+    name: Neutralino · ${{ matrix.label }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: win
+            label: Windows x64
+            os: ubuntu-latest
+          - platform: linux
+            label: Linux x64
+            os: ubuntu-latest
+          - platform: mac
+            label: macOS universal
+            os: macos-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    if: >-
+      github.event_name == 'push' ||
+      github.event.inputs.platform == 'all' ||
+      github.event.inputs.platform == matrix.platform
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -50,8 +77,11 @@ jobs:
         run: npm run build
 
       - name: Install packaging tools
+        shell: bash
         run: |
-          npm install -g @neutralinojs/neu resedit-cli
+          set -euo pipefail
+          npm install -g @neutralinojs/neu
+          if [ "${{ matrix.platform }}" = "win" ]; then npm install -g resedit-cli; fi
           neu version
 
       - name: Pack resources
@@ -60,65 +90,51 @@ jobs:
       - name: Fetch Neutralino binaries
         run: neu update
 
-      - name: Build single-file Windows exe
+      - name: Build binaries with embedded resources
         run: neu build --release --embed-resources
 
-      - name: Stamp icon and version
-        shell: bash
-        run: |
-          set -euo pipefail
-          VERSION="$(node -p "require('./package.json').version")"
-          BIN="dist/Aoi-Roux-Trainers/Aoi-Roux-Trainers-win_x64.exe"
-          test -f "$BIN"
-          mkdir -p out
-          resedit --in "$BIN" --out "out/Aoi-Roux-Trainers-${VERSION}-win_x64.exe" \
-            --delete-allicon \
-            --icon "public/favicon/favicon.ico" \
-            --product-name "Aoi Roux Trainers" \
-            --file-version "${VERSION}.0" \
-            --product-version "${VERSION}.0" \
-            --company-name "polo-aoi" \
-            --legal-copyright "Roux trainers, based on Onionhoney's open-source project"
-          ls -lh out/
-
-      - name: Zip portable
-        shell: bash
-        run: |
-          set -euo pipefail
-          VERSION="$(node -p "require('./package.json').version")"
-          EXE="Aoi-Roux-Trainers-${VERSION}-win_x64.exe"
-          cd out
-          zip -9 "Aoi-Roux-Trainers-${VERSION}-win_x64.zip" "$EXE"
+      - name: Package installers
+        run: node scripts/package-neutralino.mjs ${{ matrix.platform }}
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: neutralino-windows-x64
-          path: out/*
+          name: neutralino-${{ matrix.platform }}
+          path: |
+            out/*.exe
+            out/*.zip
+            out/*.tar.gz
+            out/*.deb
+            out/*.dmg
           if-no-files-found: error
 
-      - name: Resolve publish target
-        id: target
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
-            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
-            echo "publish=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "tag=${{ github.event.inputs.tag }}" >> "$GITHUB_OUTPUT"
-            echo "publish=${{ github.event.inputs.publish }}" >> "$GITHUB_OUTPUT"
-          fi
+  publish:
+    name: Publish to Release
+    needs: build
+    if: >-
+      always() && needs.build.result != 'failure' &&
+      (github.event_name == 'push' ||
+      (github.event.inputs.publish == 'true' && github.event.inputs.tag != ''))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
 
       - name: Upload to Release
-        if: steps.target.outputs.publish == 'true' && steps.target.outputs.tag != ''
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          TAG="${{ steps.target.outputs.tag }}"
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          ls -lh assets
           gh release view "$TAG" >/dev/null 2>&1 || \
-            gh release create "$TAG" --title "Aoi Roux Trainers ${TAG}" --notes "Neutralino（WebView2）Windows 便携版" --prerelease
-          gh release upload "$TAG" out/* --clobber
+            gh release create "$TAG" --title "Aoi Roux Trainers ${TAG}" --notes "Neutralino（WebView2 / WebKitGTK）桌面版" --prerelease
+          gh release upload "$TAG" assets/* --clobber
