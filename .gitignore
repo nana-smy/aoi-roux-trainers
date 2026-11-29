@@ -27,3 +27,9 @@ yarn-error.log*
 
 # results from external use of our solver
 /results
+
+# neutralino packaging outputs
+/resources
+/dist
+/bin
+/out

@@ -1,0 +1,125 @@
+name: Neutralino Windows Build
+
+# 与 build.yml（Electron + Capacitor）、build-tauri.yml（Tauri 五平台）完全独立：
+# 不改 package.json、electron/、src-tauri/，只吃 `v*-nitro` 后缀的 tag 或手动 dispatch。
+# 产物：单文件 Windows 便携 exe（WebView2 外壳，不要 Node、不要 Chromium）。
+on:
+  push:
+    tags:
+      - 'v*-nitro'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: '把 exe 上传到该 tag 对应的 GitHub Release'
+        required: false
+        default: false
+        type: boolean
+      tag:
+        description: '目标 tag（dispatch + publish=true 时使用）'
+        required: false
+        type: string
+
+concurrency:
+  group: neutralino-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NPM_CONFIG_REGISTRY: https://registry.npmmirror.com
+  CI: 'false'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Neutralino · Windows x64
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build web app
+        run: npm run build
+
+      - name: Install packaging tools
+        run: |
+          npm install -g @neutralinojs/neu resedit-cli
+          neu version
+
+      - name: Pack resources
+        run: node scripts/pack-neutralino.mjs
+
+      - name: Fetch Neutralino binaries
+        run: neu update
+
+      - name: Build single-file Windows exe
+        run: neu build --release --embed-resources
+
+      - name: Stamp icon and version
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          BIN="dist/Aoi-Roux-Trainers/Aoi-Roux-Trainers-win_x64.exe"
+          test -f "$BIN"
+          mkdir -p out
+          resedit --in "$BIN" --out "out/Aoi-Roux-Trainers-${VERSION}-win_x64.exe" \
+            --delete-allicon \
+            --icon "public/favicon/favicon.ico" \
+            --product-name "Aoi Roux Trainers" \
+            --file-version "${VERSION}.0" \
+            --product-version "${VERSION}.0" \
+            --company-name "polo-aoi" \
+            --legal-copyright "Roux trainers, based on Onionhoney's open-source project"
+          ls -lh out/
+
+      - name: Zip portable
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          EXE="Aoi-Roux-Trainers-${VERSION}-win_x64.exe"
+          cd out
+          zip -9 "Aoi-Roux-Trainers-${VERSION}-win_x64.zip" "$EXE"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: neutralino-windows-x64
+          path: out/*
+          if-no-files-found: error
+
+      - name: Resolve publish target
+        id: target
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=${{ github.event.inputs.tag }}" >> "$GITHUB_OUTPUT"
+            echo "publish=${{ github.event.inputs.publish }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload to Release
+        if: steps.target.outputs.publish == 'true' && steps.target.outputs.tag != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.target.outputs.tag }}"
+          gh release view "$TAG" >/dev/null 2>&1 || \
+            gh release create "$TAG" --title "Aoi Roux Trainers ${TAG}" --notes "Neutralino（WebView2）Windows 便携版" --prerelease
+          gh release upload "$TAG" out/* --clobber
