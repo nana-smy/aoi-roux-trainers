@@ -5,6 +5,7 @@ on:
     tags:
       - 'v*'
       - '!*-tauri'
+      - '!*-nitro'
   workflow_dispatch:
     inputs:
       platform:
