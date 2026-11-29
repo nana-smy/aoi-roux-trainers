@@ -56,8 +56,14 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
+      - name: Pin flaky upstream dep
+        # regexpu-core 6.5.5 要求 regjsparser ^1.0.1，但 registry 只有 1.0.0 → ETARGET
+        run: npm pkg set overrides.regexpu-core=6.5.4
+
       - name: Install dependencies
-        run: npm install
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: npm install --ignore-scripts
 
       - name: Build web app
         run: npm run build
