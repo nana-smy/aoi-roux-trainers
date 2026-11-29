@@ -9,16 +9,6 @@ on:
       - 'v*-nitro'
   workflow_dispatch:
     inputs:
-      platform:
-        description: 'Platform to build'
-        required: false
-        default: 'all'
-        type: choice
-        options:
-          - all
-          - win
-          - linux
-          - mac
       publish:
         description: '上传产物到该 tag 的 GitHub Release'
         required: false
@@ -57,10 +47,6 @@ jobs:
             os: macos-latest
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
-    if: >-
-      github.event_name == 'push' ||
-      github.event.inputs.platform == 'all' ||
-      github.event.inputs.platform == matrix.platform
     steps:
       - name: Checkout
         uses: actions/checkout@v5
