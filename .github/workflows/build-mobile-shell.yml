@@ -1,7 +1,8 @@
 name: Mobile Tiny Shell Build
 
-# 移动端"最小壳"：一个 Activity + 框架自带 WebView，不引 Capacitor / AndroidX，
-# 前端产物走 https://appassets.local 资源拦截（保证 Worker / localStorage 的 https 源）。
+# 移动端"最小壳"：不引 Capacitor / AndroidX / WebKit 壳依赖，只用一个原生容器装前端产物。
+# Android：单 Activity + 系统 WebView，资源走 https://appassets.local 拦截（Worker 可用）。
+# iOS：WKWebView + 极简本地 HTTP 服务（127.0.0.1），保证真实 http 源，analyzer-worker 正常。
 # 与 build.yml（Electron + Capacitor）、build-tauri.yml、build-neutralino.yml 互不影响。
 on:
   push:
@@ -10,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: '上传 APK 到该 tag 的 GitHub Release'
+        description: '上传产物到该 tag 的 GitHub Release'
         required: false
         default: false
         type: boolean
@@ -118,3 +119,89 @@ jobs:
           gh release view "$TAG" >/dev/null 2>&1 || \
             gh release create "$TAG" --title "Aoi Roux Trainers ${TAG}" --notes "移动端最小 WebView 壳" --prerelease
           gh release upload "$TAG" out/*.apk --clobber
+
+  ios:
+    name: Tiny Shell · iOS
+    runs-on: macos-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Pin flaky upstream dep
+        run: npm pkg set overrides.regexpu-core=6.5.4
+
+      - name: Install dependencies
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: npm install --ignore-scripts
+
+      - name: Build web app
+        run: npm run build
+
+      - name: Pack web resources
+        run: |
+          node scripts/pack-neutralino.mjs
+          node scripts/pack-ios-shell.mjs
+
+      - name: Install xcodegen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: Generate Xcode project
+        working-directory: ios-shell
+        run: xcodegen generate
+
+      - name: Build app (unsigned)
+        run: |
+          set -euo pipefail
+          V=$(node -p "require('./package.json').version")
+          xcodebuild -project ios-shell/AoiRouxTrainers.xcodeproj \
+            -scheme AoiRouxTrainers -configuration Release -sdk iphoneos \
+            -derivedDataPath ios-shell/build \
+            MARKETING_VERSION="$V" CURRENT_PROJECT_VERSION="$((10000 + ${V##*.}))" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build | tee /tmp/xcodebuild.log | tail -40
+
+      - name: Package unsigned IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          V=$(node -p "require('./package.json').version")
+          APP=$(find ios-shell/build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -1)
+          [ -n "$APP" ] || { echo "ERROR: .app 未产出"; exit 1; }
+          rm -rf out/ipa && mkdir -p out/ipa/Payload
+          cp -R "$APP" out/ipa/Payload/
+          ( cd out/ipa && zip -qry "../AoiRouxTrainers-${V}-ios-tiny-unsigned.ipa" Payload )
+          ls -lh out
+          du -sh "$APP"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-shell-ios
+          path: out/*.ipa
+          if-no-files-found: error
+
+      - name: Upload to Release
+        if: github.event_name == 'push' || github.event.inputs.publish == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          gh release view "$TAG" >/dev/null 2>&1 || \
+            gh release create "$TAG" --title "Aoi Roux Trainers ${TAG}" --notes "移动端最小 WebView 壳" --prerelease
+          gh release upload "$TAG" out/*.ipa --clobber

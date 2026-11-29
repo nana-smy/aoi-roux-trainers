@@ -41,3 +41,7 @@ yarn-error.log*
 /android-shell/build
 /android-shell/app/build
 /android-shell/local.properties
+/ios-shell/App/Resources/www
+/ios-shell/App/Assets.xcassets/AppIcon.appiconset/icon.png
+/ios-shell/build
+/ios-shell/AoiRouxTrainers.xcodeproj
