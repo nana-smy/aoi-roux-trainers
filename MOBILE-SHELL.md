@@ -11,6 +11,7 @@
 | 原生 WebView 最小壳 | `android-tiny.apk` | **1.7 MB** |
 | Capacitor（debug，未压缩） | `app-debug.apk` | 7.3 MB |
 | Tauri（android-arm64） | `android-arm64.apk` | 8.2 MB |
+| 原生 WKWebView 最小壳 | `ios-tiny-unsigned.ipa` | **2.0 MB** |
 | Capacitor（iOS） | `ios-unsigned.ipa` | 3.6 MB |
 | Tauri（iOS） | `ios-unsigned.ipa` | 4.3 MB |
 
@@ -35,5 +36,16 @@ CI：`.github/workflows/build-mobile-shell.yml`，tag `v*-shell` 或手动 dispa
 
 - 只在 CI（Linux + Android SDK）编译过，真机运行未验证；WebView 版本过低（< 4.4 已不可能，minSdk 23）不影响。
 - 无网络权限声明，纯本地资源，不需要 INTERNET。
-- iOS 侧没有做原生壳：现有 Capacitor IPA 3.6 MB 已低于 Tauri 4.3 MB，再压空间有限，且 WKWebView 自定义
-  scheme 下 Worker 有兼容风险，需在 macOS 上实测后再决定。
+## iOS 壳的做法
+
+`ios-shell/` 三个 Swift 文件 + xcodegen 工程：
+
+- `AppDelegate` / `WebViewController`：纯 UIKit + WKWebView，没有 Capacitor、没有 SwiftUI。
+- `LocalHTTPServer`：用 `NWListener` 在 `127.0.0.1` 随机端口起一个极简 HTTP/1.1 服务，从 bundle 的
+  `www/` 读文件返回。**故意不用 `WKURLSchemeHandler`**：自定义 scheme 下 WKWebView 禁 Worker，
+  而前端有 `analyzer-worker`，必须走真实 http 源。ATS 只开 `NSAllowsLocalNetworking`，不影响外网。
+- `pack-ios-shell.mjs`：resources → `App/Resources/www`，并用 `sips` 生成 1024 AppIcon。
+- 产物：`AoiRouxTrainers-<ver>-ios-tiny-unsigned.ipa`，二进制仅 163 KB，整包 2.0 MB。
+
+注意：IPA 未签名（与仓库原有 Capacitor 产物一致），装到真机需要 Sideloadly / AltStore 用你自己的证书重签；
+bundle id 沿用 `com.aoirouxtrainers.app`。
