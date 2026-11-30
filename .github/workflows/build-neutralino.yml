@@ -122,5 +122,5 @@ jobs:
           TAG="${{ github.event.inputs.tag || github.ref_name }}"
           ls -lh assets
           gh release view "$TAG" >/dev/null 2>&1 || \
-            gh release create "$TAG" --title "Aoi Roux Trainers ${TAG}" --notes "Neutralino（WebView2 / WebKitGTK）桌面版" --prerelease
+            gh release create "$TAG" --title "${TAG}" --notes "Neutralino（WebView2 / WebKitGTK）桌面版" --prerelease
           gh release upload "$TAG" assets/* --clobber

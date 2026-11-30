@@ -411,7 +411,7 @@ jobs:
           find artifacts -type f -printf '%10s  %p\n' | sort -k2
 
           gh release view "$TAG" >/dev/null 2>&1 || \
-            gh release create "$TAG" --title "Aoi Roux Trainers ${TAG}" --notes "五平台最小壳（Windows/macOS/Linux/Android/iOS）" --prerelease
+            gh release create "$TAG" --title "${TAG}" --notes "五平台最小壳（Windows/macOS/Linux/Android/iOS）" --prerelease
 
           while IFS= read -r file; do
             gh release upload "$TAG" "$file" --clobber
