@@ -27,3 +27,24 @@ yarn-error.log*
 
 # results from external use of our solver
 /results
+
+# neutralino packaging outputs
+/resources
+/dist
+/bin
+/out
+
+# android shell build outputs
+/android-shell/app/src/main/assets/www
+/android-shell/app/src/main/res/drawable/ic_launcher.png
+/android-shell/.gradle
+/android-shell/build
+/android-shell/app/build
+/android-shell/local.properties
+/ios-shell/App/Resources/www
+/ios-shell/App/Assets.xcassets/AppIcon.appiconset/icon.png
+/ios-shell/build
+/ios-shell/AoiRouxTrainers.xcodeproj
+/macos-shell/App/Resources
+/macos-shell/build
+/macos-shell/AoiRouxTrainersMac.xcodeproj

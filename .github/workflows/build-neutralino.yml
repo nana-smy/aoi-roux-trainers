@@ -1,0 +1,126 @@
+name: Neutralino Multi-Platform Build
+
+# 与 build.yml（Electron + Capacitor）、build-tauri.yml（Tauri 五平台）完全独立。
+# Neutralino 是桌面框架，这条流水线覆盖 Windows / Linux / macOS；
+# Android / iOS 不由它负责，仍走 build.yml 里的 Capacitor 分支。
+on:
+  push:
+    tags:
+      - 'v*-nitro'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: '上传产物到该 tag 的 GitHub Release'
+        required: false
+        default: false
+        type: boolean
+      tag:
+        description: '目标 tag（dispatch + publish=true 时使用）'
+        required: false
+        type: string
+
+concurrency:
+  group: neutralino-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: 'false'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Neutralino · ${{ matrix.label }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: win
+            label: Windows x64
+            os: ubuntu-latest
+          - platform: linux
+            label: Linux x64
+            os: ubuntu-latest
+          - platform: mac
+            label: macOS universal
+            os: macos-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build web app
+        run: npm run build
+
+      - name: Install packaging tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install -g @neutralinojs/neu
+          if [ "${{ matrix.platform }}" = "win" ]; then npm install -g resedit-cli; fi
+          neu --version >/dev/null 2>&1 || true
+
+      - name: Pack resources
+        run: node scripts/pack-neutralino.mjs
+
+      - name: Fetch Neutralino binaries
+        run: neu update
+
+      - name: Build binaries with embedded resources
+        run: neu build --release --embed-resources
+
+      - name: Package installers
+        run: node scripts/package-neutralino.mjs ${{ matrix.platform }}
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: neutralino-${{ matrix.platform }}
+          path: |
+            out/*.exe
+            out/*.zip
+            out/*.tar.gz
+            out/*.deb
+            out/*.dmg
+          if-no-files-found: error
+
+  publish:
+    name: Publish to Release
+    needs: build
+    if: >-
+      always() && needs.build.result != 'failure' &&
+      (github.event_name == 'push' ||
+      (github.event.inputs.publish == 'true' && github.event.inputs.tag != ''))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+
+      - name: Upload to Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          ls -lh assets
+          gh release view "$TAG" >/dev/null 2>&1 || \
+            gh release create "$TAG" --title "Aoi Roux Trainers ${TAG}" --notes "Neutralino（WebView2 / WebKitGTK）桌面版" --prerelease
+          gh release upload "$TAG" assets/* --clobber
