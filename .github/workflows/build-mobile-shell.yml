@@ -1,4 +1,4 @@
-name: Mobile Tiny Shell Build
+name: Tiny Shell Build
 
 # 移动端"最小壳"：不引 Capacitor / AndroidX / WebKit 壳依赖，只用一个原生容器装前端产物。
 # Android：单 Activity + 系统 WebView，资源走 https://appassets.local 拦截（Worker 可用）。
@@ -205,3 +205,96 @@ jobs:
           gh release view "$TAG" >/dev/null 2>&1 || \
             gh release create "$TAG" --title "Aoi Roux Trainers ${TAG}" --notes "移动端最小 WebView 壳" --prerelease
           gh release upload "$TAG" out/*.ipa --clobber
+
+  macos:
+    name: Tiny Shell · macOS
+    runs-on: macos-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Pin flaky upstream dep
+        run: npm pkg set overrides.regexpu-core=6.5.4
+
+      - name: Install dependencies
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: npm install --ignore-scripts
+
+      - name: Build web app
+        run: npm run build
+
+      - name: Pack web resources
+        run: |
+          node scripts/pack-neutralino.mjs
+          node scripts/pack-macos-shell.mjs
+
+      - name: Install xcodegen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: Generate Xcode project
+        working-directory: macos-shell
+        run: xcodegen generate
+
+      - name: Build app
+        run: |
+          set -euo pipefail
+          V=$(node -p "require('./package.json').version")
+          xcodebuild -project macos-shell/AoiRouxTrainersMac.xcodeproj \
+            -scheme AoiRouxTrainersMac -configuration Release \
+            -derivedDataPath macos-shell/build \
+            ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
+            MARKETING_VERSION="$V" CURRENT_PROJECT_VERSION="$((10000 + ${V##*.}))" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="-" \
+            build | tee /tmp/xcodebuild-mac.log | tail -30
+
+      - name: Ad-hoc sign and package
+        shell: bash
+        run: |
+          set -euo pipefail
+          V=$(node -p "require('./package.json').version")
+          APP=$(find macos-shell/build/Build/Products/Release -maxdepth 1 -name "*.app" | head -1)
+          [ -n "$APP" ] || { echo "ERROR: .app 未产出"; exit 1; }
+          codesign --force --deep --sign - --timestamp=none "$APP" || true
+          mkdir -p out/dmg
+          ditto "$APP" out/dmg/"Aoi Roux Trainers.app"
+          ditto -c -k --keepParent "$APP" "out/AoiRouxTrainers-${V}-macos-universal-shell.app.zip"
+          hdiutil create -volname "Aoi Roux Trainers" -srcfolder out/dmg -ov -format UDZO \
+            "out/AoiRouxTrainers-${V}-macos-universal-shell.dmg"
+          ls -lh out
+          du -sh "$APP"
+          lipo -info "$APP/Contents/MacOS/AoiRouxTrainersMac" || true
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-shell-macos
+          path: |
+            out/*.zip
+            out/*.dmg
+          if-no-files-found: error
+
+      - name: Upload to Release
+        if: github.event_name == 'push' || github.event.inputs.publish == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          gh release view "$TAG" >/dev/null 2>&1 || \
+            gh release create "$TAG" --title "Aoi Roux Trainers ${TAG}" --notes "最小 WebView 壳" --prerelease
+          gh release upload "$TAG" out/*.zip out/*.dmg --clobber

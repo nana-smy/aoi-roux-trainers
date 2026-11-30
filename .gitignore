@@ -45,3 +45,6 @@ yarn-error.log*
 /ios-shell/App/Assets.xcassets/AppIcon.appiconset/icon.png
 /ios-shell/build
 /ios-shell/AoiRouxTrainers.xcodeproj
+/macos-shell/App/Resources
+/macos-shell/build
+/macos-shell/AoiRouxTrainersMac.xcodeproj
