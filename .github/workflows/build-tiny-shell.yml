@@ -1,0 +1,422 @@
+name: Tiny Shell · 5 Platforms
+
+# 一次 tag 推送，产出五平台最小壳：
+#   Windows  Win32 + WebView2（资源 tar+zlib 内嵌 exe）
+#   macOS    NSWindow + WKWebView（本地 HTTP 服务）
+#   Linux    Neutralino（已贴体积地板，资源 tar 内嵌）
+#   Android  单 Activity + 系统 WebView（https://appassets.local 资源拦截）
+#   iOS      WKWebView + 本地 HTTP 服务
+# 前端只构建一次（web job），各平台下载 resources 复用；publish job 统一发 Release。
+# 与 build.yml（Electron + Capacitor）、build-tauri.yml、build-neutralino.yml 互不影响。
+on:
+  push:
+    tags:
+      - 'v*-shell'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: '上传五平台产物到该 tag 的 GitHub Release'
+        required: false
+        default: true
+        type: boolean
+      tag:
+        description: '目标 tag（dispatch 时使用）'
+        required: false
+        type: string
+
+concurrency:
+  group: tiny-shell-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: 'false'
+
+permissions:
+  contents: read
+
+jobs:
+  # ---------- 前端产物只构建一次 ----------
+  web:
+    name: Web bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Pin flaky upstream dep
+        # regexpu-core 6.5.5 要求 regjsparser ^1.0.1，但 registry 只有 1.0.0 → ETARGET
+        run: npm pkg set overrides.regexpu-core=6.5.4
+
+      - name: Install dependencies
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: npm install --ignore-scripts
+
+      - name: Build web app
+        run: npm run build
+
+      - name: Pack web resources (drop maps / redundant fonts)
+        run: node scripts/pack-neutralino.mjs
+
+      - name: Show resource size
+        run: du -sh resources && find resources -type f | wc -l
+
+      - name: Upload resources
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-resources
+          path: resources
+          retention-days: 3
+          if-no-files-found: error
+
+  # ---------- Windows ----------
+  windows:
+    name: Tiny Shell · Windows
+    needs: web
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Download web resources
+        uses: actions/download-artifact@v4
+        with:
+          name: web-resources
+          path: resources
+
+      - name: Pack payload (tar + zlib)
+        shell: pwsh
+        run: |
+          Copy-Item public/favicon/favicon.ico windows-shell/app.ico -Force
+          node scripts/pack-windows-shell.mjs
+
+      - name: Fetch WebView2 SDK and zlib
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri 'https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.2903.40' -OutFile "$env:RUNNER_TEMP/wv2.zip"
+          Expand-Archive "$env:RUNNER_TEMP/wv2.zip" -DestinationPath "$env:RUNNER_TEMP/wv2" -Force
+          Invoke-WebRequest -Uri 'https://github.com/madler/zlib/archive/refs/tags/v1.3.1.tar.gz' -OutFile "$env:RUNNER_TEMP/zlib.tgz"
+          tar -xzf "$env:RUNNER_TEMP/zlib.tgz" -C "$env:RUNNER_TEMP"
+
+      - name: Configure and build
+        shell: pwsh
+        env:
+          WV2_DIR: ${{ runner.temp }}\wv2
+          ZLIB_DIR: ${{ runner.temp }}\zlib-1.3.1
+        run: |
+          cmake -S windows-shell -B windows-shell/build -A x64 -DCMAKE_BUILD_TYPE=Release
+          cmake --build windows-shell/build --config Release
+
+      - name: Package exe
+        shell: pwsh
+        run: |
+          $V = node -p "require('./package.json').version"
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          $exe = Get-ChildItem windows-shell/build -Recurse -Filter 'AoiRouxTrainersShell.exe' | Select-Object -First 1
+          if (-not $exe) { throw '未产出 exe' }
+          Copy-Item $exe.FullName "out/AoiRouxTrainers-$V-win_x64-shell.exe" -Force
+          Compress-Archive -Path "out/AoiRouxTrainers-$V-win_x64-shell.exe" -DestinationPath "out/AoiRouxTrainers-$V-win_x64-shell.zip" -CompressionLevel Optimal -Force
+          Get-ChildItem out | Select-Object Name, Length
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: shell-windows
+          path: out/*
+          if-no-files-found: error
+
+  # ---------- macOS ----------
+  macos:
+    name: Tiny Shell · macOS
+    needs: web
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Download web resources
+        uses: actions/download-artifact@v4
+        with:
+          name: web-resources
+          path: resources
+
+      - name: Pack macOS shell resources
+        run: node scripts/pack-macos-shell.mjs
+
+      - name: Install xcodegen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: Generate Xcode project
+        working-directory: macos-shell
+        run: xcodegen generate
+
+      - name: Build app
+        run: |
+          set -euo pipefail
+          V=$(node -p "require('./package.json').version")
+          xcodebuild -project macos-shell/AoiRouxTrainersMac.xcodeproj \
+            -scheme AoiRouxTrainersMac -configuration Release \
+            -derivedDataPath macos-shell/build \
+            ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
+            MARKETING_VERSION="$V" CURRENT_PROJECT_VERSION="$((10000 + ${V##*.}))" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="-" \
+            build | tail -30
+
+      - name: Ad-hoc sign and package
+        shell: bash
+        run: |
+          set -euo pipefail
+          V=$(node -p "require('./package.json').version")
+          APP=$(find macos-shell/build/Build/Products/Release -maxdepth 1 -name "*.app" | head -1)
+          [ -n "$APP" ] || { echo "ERROR: .app 未产出"; exit 1; }
+          codesign --force --deep --sign - --timestamp=none "$APP" || true
+          mkdir -p out/dmg
+          ditto "$APP" out/dmg/"Aoi Roux Trainers.app"
+          ditto -c -k --keepParent "$APP" "out/AoiRouxTrainers-${V}-macos-universal-shell.app.zip"
+          hdiutil create -volname "Aoi Roux Trainers" -srcfolder out/dmg -ov -format UDZO \
+            "out/AoiRouxTrainers-${V}-macos-universal-shell.dmg"
+          ls -lh out
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: shell-macos
+          path: |
+            out/*.zip
+            out/*.dmg
+          if-no-files-found: error
+
+  # ---------- Linux ----------
+  linux:
+    name: Tiny Shell · Linux
+    needs: web
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Download web resources
+        uses: actions/download-artifact@v4
+        with:
+          name: web-resources
+          path: resources
+
+      - name: Pin flaky upstream dep
+        run: npm pkg set overrides.regexpu-core=6.5.4
+
+      - name: Install dependencies
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: npm install --ignore-scripts
+
+      - name: Fetch Neutralino binaries
+        run: npx neu update
+
+      - name: Build Neutralino binaries with embedded resources
+        run: npx neu build --release --embed-resources
+
+      - name: Package linux tar.gz and deb
+        run: node scripts/package-neutralino.mjs linux
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: shell-linux
+          path: |
+            out/*.tar.gz
+            out/*.deb
+          if-no-files-found: error
+
+  # ---------- Android ----------
+  android:
+    name: Tiny Shell · Android
+    needs: web
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Download web resources
+        uses: actions/download-artifact@v4
+        with:
+          name: web-resources
+          path: resources
+
+      - name: Pack Android assets
+        run: node scripts/pack-android-shell.mjs
+
+      - name: Assemble release APK
+        working-directory: android-shell
+        run: |
+          set -euo pipefail
+          V="$(node -p "require('${{ github.workspace }}/package.json').version")"
+          export APP_VERSION="$V"
+          export APP_VERSION_CODE="$((10000 + ${V##*.}))"
+          gradle --no-daemon :app:assembleRelease
+
+      - name: Sign APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          V=$(node -p "require('./package.json').version")
+          APK=$(find android-shell/app/build/outputs/apk/release -name "*.apk" | head -1)
+          [ -n "$APK" ] || { echo "ERROR: no APK produced"; exit 1; }
+          mkdir -p out
+          base64 -d src-tauri/mobile/android/aoi-roux-trainers.keystore.b64 > "$RUNNER_TEMP/app.keystore"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)
+          "${BT}zipalign" -f -p 4 "$APK" "$RUNNER_TEMP/aligned.apk"
+          "${BT}apksigner" sign --ks "$RUNNER_TEMP/app.keystore" \
+            --ks-pass pass:aoiroux2024 --key-pass pass:aoiroux2024 --ks-key-alias aoiroux \
+            --out "out/AoiRouxTrainers-${V}-android-tiny.apk" "$RUNNER_TEMP/aligned.apk"
+          "${BT}apksigner" verify --print-certs "out/AoiRouxTrainers-${V}-android-tiny.apk"
+          ls -lh out
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: shell-android
+          path: out/*.apk
+          if-no-files-found: error
+
+  # ---------- iOS ----------
+  ios:
+    name: Tiny Shell · iOS
+    needs: web
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Download web resources
+        uses: actions/download-artifact@v4
+        with:
+          name: web-resources
+          path: resources
+
+      - name: Pack iOS shell resources
+        run: node scripts/pack-ios-shell.mjs
+
+      - name: Install xcodegen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: Generate Xcode project
+        working-directory: ios-shell
+        run: xcodegen generate
+
+      - name: Build app (unsigned)
+        run: |
+          set -euo pipefail
+          V=$(node -p "require('./package.json').version")
+          xcodebuild -project ios-shell/AoiRouxTrainers.xcodeproj \
+            -scheme AoiRouxTrainers -configuration Release -sdk iphoneos \
+            -derivedDataPath ios-shell/build \
+            MARKETING_VERSION="$V" CURRENT_PROJECT_VERSION="$((10000 + ${V##*.}))" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build | tail -30
+
+      - name: Package unsigned IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          V=$(node -p "require('./package.json').version")
+          APP=$(find ios-shell/build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -1)
+          [ -n "$APP" ] || { echo "ERROR: .app 未产出"; exit 1; }
+          rm -rf out/ipa && mkdir -p out/ipa/Payload
+          cp -R "$APP" out/ipa/Payload/
+          ( cd out/ipa && zip -qry "../AoiRouxTrainers-${V}-ios-tiny-unsigned.ipa" Payload )
+          ls -lh out
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: shell-ios
+          path: out/*.ipa
+          if-no-files-found: error
+
+  # ---------- 统一发 Release ----------
+  publish:
+    name: Publish 5-platform release
+    needs: [windows, macos, linux, android, ios]
+    if: github.event_name == 'push' || github.event.inputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Publish to Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          echo "== 本次产物 =="
+          find artifacts -type f -printf '%10s  %p\n' | sort -k2
+
+          gh release view "$TAG" >/dev/null 2>&1 || \
+            gh release create "$TAG" --title "Aoi Roux Trainers ${TAG}" --notes "五平台最小壳（Windows/macOS/Linux/Android/iOS）" --prerelease
+
+          while IFS= read -r file; do
+            gh release upload "$TAG" "$file" --clobber
+          done < <(find artifacts -type f)
+          gh release view "$TAG" --json assets --jq '.assets[]|"\(.name)\t\(.size)"'
