@@ -8,9 +8,9 @@ Neutralino 是桌面框架，只覆盖 Windows / Linux / macOS；Android / iOS �
 
 | 平台 | 产物 |
 | --- | --- |
-| Windows x64 | `<ver>-win_x64.exe`（单文件）+ `.zip` |
-| Linux x64 | `<ver>-linux-x64.tar.gz`（单文件可执行）+ `.deb` |
-| macOS universal | `<ver>-macos-universal.app.zip` + `.dmg`（ad-hoc 签名） |
+| Windows x64 | `AoiRouxTrainers-<ver>-win_x64.exe`（单文件）+ `.zip` |
+| Linux x64 | `AoiRouxTrainers-<ver>-linux-x64.tar.gz`（单文件可执行）+ `.deb` |
+| macOS universal | `AoiRouxTrainers-<ver>-macos-universal.app.zip` + `.dmg`（ad-hoc 签名） |
 | Android / iOS | 不在本流水线内，走 `build.yml` 的 Capacitor 构建 |
 
 ## 体积对照

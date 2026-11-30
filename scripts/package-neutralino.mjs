@@ -41,7 +41,7 @@ function stageDir(name) {
 function packageWin() {
   const exe = path.join(DIST, `${BIN}-win_x64.exe`);
   if (!fs.existsSync(exe)) return warn('找不到 win_x64.exe，跳过');
-  const outExe = path.join(OUT, `${VERSION}-win_x64.exe`);
+  const outExe = path.join(OUT, `${APP}-${VERSION}-win_x64.exe`);
   fs.copyFileSync(exe, outExe);
   if (which('resedit')) {
     fs.rmSync(outExe);
@@ -58,8 +58,8 @@ function packageWin() {
   } else {
     warn('没有 resedit，exe 用 Neutralino 默认图标');
   }
-  run('zip', ['-9', '-j', path.join(OUT, `${VERSION}-win_x64.zip`), outExe]);
-  console.log(`[package] win: ${VERSION}-win_x64.exe / .zip`);
+  run('zip', ['-9', '-j', path.join(OUT, `${APP}-${VERSION}-win_x64.zip`), outExe]);
+  console.log(`[package] win: ${APP}-${VERSION}-win_x64.exe / .zip`);
 }
 
 // ---------- Linux ----------
@@ -70,7 +70,7 @@ function packageLinux() {
   const tarStage = stageDir('linux');
   fs.copyFileSync(bin, path.join(tarStage, 'aoi-roux-trainers'));
   fs.chmodSync(path.join(tarStage, 'aoi-roux-trainers'), 0o755);
-  run('tar', ['-czf', path.join(OUT, `${VERSION}-linux-x64.tar.gz`), '-C', tarStage, 'aoi-roux-trainers']);
+  run('tar', ['-czf', path.join(OUT, `${APP}-${VERSION}-linux-x64.tar.gz`), '-C', tarStage, 'aoi-roux-trainers']);
 
   if (!which('dpkg-deb')) {
     warn('没有 dpkg-deb，只出 tar.gz');
@@ -111,8 +111,8 @@ Description: Aoi Roux Trainers - minimalist Roux method trainer
  Neutralino(WebView2/WebKitGTK) desktop build of the Roux method trainer.
 `);
 
-  run('dpkg-deb', ['--root-owner-group', '--build', root, path.join(OUT, `${VERSION}-linux-x64.deb`)]);
-  console.log(`[package] linux: ${VERSION}-linux-x64.tar.gz / .deb`);
+  run('dpkg-deb', ['--root-owner-group', '--build', root, path.join(OUT, `${APP}-${VERSION}-linux-x64.deb`)]);
+  console.log(`[package] linux: ${APP}-${VERSION}-linux-x64.tar.gz / .deb`);
 }
 
 // ---------- macOS ----------
@@ -168,17 +168,17 @@ function packageMac() {
   }
 
   if (which('ditto')) {
-    run('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', appPath, path.join(OUT, `${VERSION}-macos-universal.app.zip`)]);
+    run('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', appPath, path.join(OUT, `${APP}-${VERSION}-macos-universal.app.zip`)]);
   } else {
-    run('zip', ['-9', '-q', '-r', '-y', path.join(OUT, `${VERSION}-macos-universal.app.zip`), `${APP_NAME}.app`], { cwd: stage });
+    run('zip', ['-9', '-q', '-r', '-y', path.join(OUT, `${APP}-${VERSION}-macos-universal.app.zip`), `${APP_NAME}.app`], { cwd: stage });
   }
 
   if (which('hdiutil')) {
-    run('hdiutil', ['create', '-volname', APP_NAME, '-srcfolder', appPath, '-ov', '-format', 'UDZO', path.join(OUT, `${VERSION}-macos-universal.dmg`)]);
+    run('hdiutil', ['create', '-volname', APP_NAME, '-srcfolder', appPath, '-ov', '-format', 'UDZO', path.join(OUT, `${APP}-${VERSION}-macos-universal.dmg`)]);
   } else {
     warn('没有 hdiutil（非 macOS），不出 dmg');
   }
-  console.log(`[package] mac: ${VERSION}-macos-universal.app.zip`);
+  console.log(`[package] mac: ${APP}-${VERSION}-macos-universal.app.zip`);
 }
 
 if (wanted('win')) packageWin();

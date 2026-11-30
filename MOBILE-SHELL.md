@@ -45,7 +45,7 @@ CI：`.github/workflows/build-mobile-shell.yml`，tag `v*-shell` 或手动 dispa
   `www/` 读文件返回。**故意不用 `WKURLSchemeHandler`**：自定义 scheme 下 WKWebView 禁 Worker，
   而前端有 `analyzer-worker`，必须走真实 http 源。ATS 只开 `NSAllowsLocalNetworking`，不影响外网。
 - `pack-ios-shell.mjs`：resources → `App/Resources/www`，并用 `sips` 生成 1024 AppIcon。
-- 产物：`<ver>-ios-tiny-unsigned.ipa`，二进制仅 163 KB，整包 2.0 MB。
+- 产物：`AoiRouxTrainers-<ver>-ios-tiny-unsigned.ipa`，二进制仅 163 KB，整包 2.0 MB。
 
 注意：IPA 未签名（与仓库原有 Capacitor 产物一致），装到真机需要 Sideloadly / AltStore 用你自己的证书重签；
 bundle id 沿用 `com.aoirouxtrainers.app`。

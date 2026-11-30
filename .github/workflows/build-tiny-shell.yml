@@ -126,8 +126,8 @@ jobs:
           New-Item -ItemType Directory -Force -Path out | Out-Null
           $exe = Get-ChildItem windows-shell/build -Recurse -Filter 'AoiRouxTrainersShell.exe' | Select-Object -First 1
           if (-not $exe) { throw '未产出 exe' }
-          Copy-Item $exe.FullName "out/${V}-win_x64-shell.exe" -Force
-          Compress-Archive -Path "out/${V}-win_x64-shell.exe" -DestinationPath "out/${V}-win_x64-shell.zip" -CompressionLevel Optimal -Force
+          Copy-Item $exe.FullName "out/AoiRouxTrainers-${V}-win_x64-shell.exe" -Force
+          Compress-Archive -Path "out/AoiRouxTrainers-${V}-win_x64-shell.exe" -DestinationPath "out/AoiRouxTrainers-${V}-win_x64-shell.zip" -CompressionLevel Optimal -Force
           Get-ChildItem out | Select-Object Name, Length
 
       - name: Upload artifact
@@ -194,9 +194,9 @@ jobs:
           codesign --force --deep --sign - --timestamp=none "$APP" || true
           mkdir -p out/dmg
           ditto "$APP" out/dmg/"Aoi Roux Trainers.app"
-          ditto -c -k --keepParent "$APP" "out/${V}-macos-universal-shell.app.zip"
+          ditto -c -k --keepParent "$APP" "out/AoiRouxTrainers-${V}-macos-universal-shell.app.zip"
           hdiutil create -volname "Aoi Roux Trainers" -srcfolder out/dmg -ov -format UDZO \
-            "out/${V}-macos-universal-shell.dmg"
+            "out/AoiRouxTrainers-${V}-macos-universal-shell.dmg"
           ls -lh out
 
       - name: Upload artifact
@@ -307,8 +307,8 @@ jobs:
           "${BT}zipalign" -f -p 4 "$APK" "$RUNNER_TEMP/aligned.apk"
           "${BT}apksigner" sign --ks "$RUNNER_TEMP/app.keystore" \
             --ks-pass pass:aoiroux2024 --key-pass pass:aoiroux2024 --ks-key-alias aoiroux \
-            --out "out/${V}-android-tiny.apk" "$RUNNER_TEMP/aligned.apk"
-          "${BT}apksigner" verify --print-certs "out/${V}-android-tiny.apk"
+            --out "out/AoiRouxTrainers-${V}-android-tiny.apk" "$RUNNER_TEMP/aligned.apk"
+          "${BT}apksigner" verify --print-certs "out/AoiRouxTrainers-${V}-android-tiny.apk"
           ls -lh out
 
       - name: Upload artifact
@@ -373,7 +373,7 @@ jobs:
           [ -n "$APP" ] || { echo "ERROR: .app 未产出"; exit 1; }
           rm -rf out/ipa && mkdir -p out/ipa/Payload
           cp -R "$APP" out/ipa/Payload/
-          ( cd out/ipa && zip -qry "../${V}-ios-tiny-unsigned.ipa" Payload )
+          ( cd out/ipa && zip -qry "../AoiRouxTrainers-${V}-ios-tiny-unsigned.ipa" Payload )
           ls -lh out
 
       - name: Upload artifact
