@@ -16,8 +16,8 @@
 #include <thread>
 #include <mutex>
 
+#include <zlib.h>
 #include "WebView2.h"
-#include "miniz.h"
 #include "resource.h"
 
 #pragma comment(lib, "ws2_32.lib")
@@ -84,10 +84,10 @@ static void UnpackResources() {
     memcpy(&tarSize, payload.data(), sizeof(tarSize));
 
     std::vector<unsigned char> tar(static_cast<size_t>(tarSize));
-    mz_ulong destLen = static_cast<mz_ulong>(tarSize);
-    int rc = mz_uncompress(tar.data(), &destLen, payload.data() + 8,
-                           static_cast<mz_ulong>(payload.size() - 8));
-    if (rc != MZ_OK || destLen != tarSize) {
+    uLongf destLen = static_cast<uLongf>(tarSize);
+    int rc = uncompress(tar.data(), &destLen, payload.data() + 8,
+                        static_cast<uLong>(payload.size() - 8));
+    if (rc != Z_OK || destLen != tarSize) {
         MessageBoxW(nullptr, L"内嵌资源解压失败", L"Aoi Roux Trainers", MB_ICONERROR);
         ExitProcess(1);
     }
