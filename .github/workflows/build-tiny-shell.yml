@@ -229,19 +229,14 @@ jobs:
           name: web-resources
           path: resources
 
-      - name: Pin flaky upstream dep
-        run: npm pkg set overrides.regexpu-core=6.5.4
-
-      - name: Install dependencies
-        env:
-          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
-        run: npm install --ignore-scripts
+      - name: Install Neutralino CLI
+        run: npm install -g @neutralinojs/neu
 
       - name: Fetch Neutralino binaries
-        run: npx neu update
+        run: neu update
 
       - name: Build Neutralino binaries with embedded resources
-        run: npx neu build --release --embed-resources
+        run: neu build --release --embed-resources
 
       - name: Package linux tar.gz and deb
         run: node scripts/package-neutralino.mjs linux
