@@ -53,3 +53,4 @@ yarn-error.log*
 /windows-shell/miniz.c
 /windows-shell/miniz.h
 /windows-shell/app.ico
+/windows-shell/payload.bin

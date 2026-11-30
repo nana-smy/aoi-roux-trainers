@@ -1,4 +1,4 @@
 #include "resource.h"
 
-IDR_WWW RCDATA "www.zip"
+IDR_WWW RCDATA "payload.bin"
 IDI_ICON ICON "app.ico"

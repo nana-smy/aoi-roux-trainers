@@ -48,31 +48,53 @@ static std::vector<unsigned char> LoadResourceBytes(int id) {
                                       static_cast<const unsigned char*>(data) + size);
 }
 
+static bool ParseTar(const std::vector<unsigned char>& tar) {
+    size_t pos = 0;
+    while (pos + 512 <= tar.size()) {
+        const unsigned char* head = tar.data() + pos;
+        std::string name(reinterpret_cast<const char*>(head), 100);
+        size_t nul = name.find('\0');
+        if (nul != std::string::npos) name.resize(nul);
+        if (name.empty()) break;  // tar 结束块
+
+        size_t size = 0;
+        for (int i = 124; i < 136 && head[i]; ++i) {
+            if (head[i] < '0' || head[i] > '7') break;
+            size = size * 8 + static_cast<size_t>(head[i] - '0');
+        }
+        char type = static_cast<char>(head[156]);
+        size_t dataStart = pos + 512;
+        if ((type == '0' || type == '\0') && dataStart + size <= tar.size()) {
+            std::vector<unsigned char> file(tar.begin() + dataStart, tar.begin() + dataStart + size);
+            if (!name.empty() && name[0] != '/') name = "/" + name;
+            g_files[name] = std::move(file);
+        }
+        pos = dataStart + ((size + 511) / 512) * 512;
+    }
+    return !g_files.empty();
+}
+
 static void UnpackResources() {
-    std::vector<unsigned char> blob = LoadResourceBytes(IDR_WWW);
-    if (blob.empty()) {
+    std::vector<unsigned char> payload = LoadResourceBytes(IDR_WWW);
+    if (payload.size() < 8) {
         MessageBoxW(nullptr, L"内嵌资源缺失", L"Aoi Roux Trainers", MB_ICONERROR);
         ExitProcess(1);
     }
-    mz_zip_archive zip{};
-    if (!mz_zip_reader_init_mem(&zip, blob.data(), blob.size(), 0)) {
-        MessageBoxW(nullptr, L"内嵌资源解包失败", L"Aoi Roux Trainers", MB_ICONERROR);
+    uint64_t tarSize = 0;
+    memcpy(&tarSize, payload.data(), sizeof(tarSize));
+
+    std::vector<unsigned char> tar(static_cast<size_t>(tarSize));
+    mz_ulong destLen = static_cast<mz_ulong>(tarSize);
+    int rc = mz_uncompress(tar.data(), &destLen, payload.data() + 8,
+                           static_cast<mz_ulong>(payload.size() - 8));
+    if (rc != MZ_OK || destLen != tarSize) {
+        MessageBoxW(nullptr, L"内嵌资源解压失败", L"Aoi Roux Trainers", MB_ICONERROR);
         ExitProcess(1);
     }
-    int count = mz_zip_reader_get_num_files(&zip);
-    for (int i = 0; i < count; ++i) {
-        mz_zip_archive_file_stat stat;
-        if (!mz_zip_reader_file_stat(&zip, i, &stat)) continue;
-        if (stat.m_is_directory) continue;
-        std::string name = stat.m_filename;
-        std::replace(name.begin(), name.end(), '\\', '/');
-        if (name.empty() || name[0] != '/') name = "/" + name;
-        std::vector<unsigned char> data(static_cast<size_t>(stat.m_uncomp_size));
-        if (data.empty()) { g_files[name] = {}; continue; }
-        if (!mz_zip_reader_extract_to_mem(&zip, i, data.data(), data.size(), 0)) continue;
-        g_files[name] = std::move(data);
+    if (!ParseTar(tar)) {
+        MessageBoxW(nullptr, L"内嵌资源解析失败", L"Aoi Roux Trainers", MB_ICONERROR);
+        ExitProcess(1);
     }
-    mz_zip_reader_end(&zip);
 }
 
 static std::string PercentDecode(const std::string& in) {

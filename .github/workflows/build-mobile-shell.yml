@@ -332,8 +332,7 @@ jobs:
         run: |
           node scripts/pack-neutralino.mjs
           Copy-Item public/favicon/favicon.ico windows-shell/app.ico -Force
-          Compress-Archive -Path 'resources\*' -DestinationPath windows-shell/www.zip -CompressionLevel Optimal -Force
-          Get-Item windows-shell/www.zip | Select-Object Length
+          node scripts/pack-windows-shell.mjs
 
       - name: Fetch WebView2 SDK and miniz
         shell: pwsh
