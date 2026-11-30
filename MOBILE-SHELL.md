@@ -49,3 +49,28 @@ CI：`.github/workflows/build-mobile-shell.yml`，tag `v*-shell` 或手动 dispa
 
 注意：IPA 未签名（与仓库原有 Capacitor 产物一致），装到真机需要 Sideloadly / AltStore 用你自己的证书重签；
 bundle id 沿用 `com.aoirouxtrainers.app`。
+
+
+## 桌面端最小壳
+
+| 平台 | 方案 | 产物 | 体积 |
+| --- | --- | --- | --- |
+| Windows | Win32 + WebView2 | `win_x64-shell.exe` | **1.9 MB**（zip 1.8 MB） |
+| macOS | WKWebView + 本地 HTTP | `macos-universal-shell.app.zip` | **2.2 MB**（dmg 2.6 MB） |
+| Linux | Neutralino（已贴地板） | `linux-x64.deb` | 2.2 MB |
+
+对照 Neutralino：Windows 5.1 MB → 1.9 MB，macOS 5.0 MB → 2.2 MB。
+
+### Windows 壳（`windows-shell/`）
+
+- `main.cpp`：Win32 窗口 + WebView2 控制器（`WebView2LoaderStatic.lib` 静态链接，不额外带 DLL）。
+- 前端产物由 `scripts/pack-windows-shell.mjs` 打成 **tar + zlib(deflate 9)** 载荷（2.74 MB → 1.57 MB），
+  以 RCDATA 嵌进 exe；启动时 `uncompress` 到内存 + 解析 tar，再由 winsock 在 `127.0.0.1:<随机端口>` 上吐给 WebView2。
+- 走真实 http 源，`analyzer-worker` 正常；用户数据落在 `%LOCALAPPDATA%\AoiRouxTrainers\WebView2`。
+- 构建：CMake + MSVC（`/MT` 静态 CRT），依赖 WebView2 nuget（1.0.2903.40）与 zlib 1.3.1 源码，均在 CI 现场拉取。
+- **运行前提**：系统需装 WebView2 Runtime（Win10 1803+ 通常随 Edge 自带；Win11 一定自带）。
+
+### macOS 壳（`macos-shell/`）
+
+`NSWindow + WKWebView`，复用 iOS 的 `LocalHTTPServer`；xcodegen 生成工程，`ARCHS="arm64 x86_64"` 产 universal
+二进制（306 KB），ad-hoc 签名（`codesign -s -`），未公证，首次打开需右键或 `xattr -dr com.apple.quarantine`。
