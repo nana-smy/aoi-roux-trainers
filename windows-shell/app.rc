@@ -1,0 +1,4 @@
+#include "resource.h"
+
+IDR_WWW RCDATA "www.zip"
+IDI_ICON ICON "app.ico"

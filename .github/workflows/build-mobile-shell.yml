@@ -298,3 +298,88 @@ jobs:
           gh release view "$TAG" >/dev/null 2>&1 || \
             gh release create "$TAG" --title "Aoi Roux Trainers ${TAG}" --notes "最小 WebView 壳" --prerelease
           gh release upload "$TAG" out/*.zip out/*.dmg --clobber
+
+  windows:
+    name: Tiny Shell · Windows
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Pin flaky upstream dep
+        run: npm pkg set overrides.regexpu-core=6.5.4
+
+      - name: Install dependencies
+        shell: pwsh
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: npm install --ignore-scripts
+
+      - name: Build web app
+        shell: pwsh
+        run: npm run build
+
+      - name: Pack web resources
+        shell: pwsh
+        run: |
+          node scripts/pack-neutralino.mjs
+          Copy-Item public/favicon/favicon.ico windows-shell/app.ico -Force
+          Compress-Archive -Path 'resources\*' -DestinationPath windows-shell/www.zip -CompressionLevel Optimal -Force
+          Get-Item windows-shell/www.zip | Select-Object Length
+
+      - name: Fetch WebView2 SDK and miniz
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri 'https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.2903.40' -OutFile "$env:RUNNER_TEMP/wv2.zip"
+          Expand-Archive "$env:RUNNER_TEMP/wv2.zip" -DestinationPath "$env:RUNNER_TEMP/wv2" -Force
+          Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/richgel999/miniz/2.2.0/miniz.c' -OutFile windows-shell/miniz.c
+          Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/richgel999/miniz/2.2.0/miniz.h' -OutFile windows-shell/miniz.h
+          Get-ChildItem "$env:RUNNER_TEMP/wv2/build/native" | Select-Object Name
+
+      - name: Configure and build
+        shell: pwsh
+        env:
+          WV2_DIR: ${{ runner.temp }}\wv2
+        run: |
+          cmake -S windows-shell -B windows-shell/build -A x64 -DCMAKE_BUILD_TYPE=Release
+          cmake --build windows-shell/build --config Release
+          Get-ChildItem windows-shell/build/Release
+
+      - name: Package exe
+        shell: pwsh
+        run: |
+          $V = node -p "require('./package.json').version"
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          $exe = Get-ChildItem windows-shell/build -Recurse -Filter 'AoiRouxTrainersShell.exe' | Select-Object -First 1
+          if (-not $exe) { throw '未产出 exe' }
+          Copy-Item $exe.FullName "out/AoiRouxTrainers-$V-win_x64-shell.exe" -Force
+          Compress-Archive -Path "out/AoiRouxTrainers-$V-win_x64-shell.exe" -DestinationPath "out/AoiRouxTrainers-$V-win_x64-shell.zip" -CompressionLevel Optimal -Force
+          Get-ChildItem out | Select-Object Name, Length
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-shell-windows
+          path: out/*
+          if-no-files-found: error
+
+      - name: Upload to Release
+        if: github.event_name == 'push' || github.event.inputs.publish == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          gh release view "$TAG" >/dev/null 2>&1 || \
+            gh release create "$TAG" --title "Aoi Roux Trainers ${TAG}" --notes "最小 WebView 壳" --prerelease
+          gh release upload "$TAG" out/* --clobber

@@ -48,3 +48,8 @@ yarn-error.log*
 /macos-shell/App/Resources
 /macos-shell/build
 /macos-shell/AoiRouxTrainersMac.xcodeproj
+/windows-shell/build
+/windows-shell/www.zip
+/windows-shell/miniz.c
+/windows-shell/miniz.h
+/windows-shell/app.ico
