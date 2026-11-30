@@ -392,9 +392,11 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Download all artifacts
+      - name: Download platform artifacts (skip web-resources)
         uses: actions/download-artifact@v4
         with:
+          pattern: shell-*
+          merge-multiple: true
           path: artifacts
 
       - name: Publish to Release
